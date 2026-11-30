@@ -80,7 +80,9 @@ Symlinks are rejected. Dry runs validate changes and print unified diffs.
 Output includes the selected commit and one result for each target. A successful
 dry run or complete application exits 0. A failure, unconfirmed SSH result or
 unapplied target gives a nonzero exit. Fix the reported host and retry the same
-commit. A successful update stays in place if another host fails.
+commit. A successful update stays in place if another host fails. The lock
+serializes writers on each host. Schedule rollouts of different revisions
+sequentially when they target the same cluster.
 
 The package keeps no inventory, run history or applied-revision file. Its scope
 is the shared config file. Host identity, cluster credentials, packages, runtime

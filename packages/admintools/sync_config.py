@@ -119,10 +119,8 @@ def remote(host: str, cluster_id: str, data: bytes, *, dry_run: bool) -> dict[st
     if dry_run:
         args.append("--dry-run")
     # Only the receiving login chooses ATLAS_HOME and its own destination paths.
-    command = (
-        'exec python3 -B "${ATLAS_HOME:-/opt/atlas}/packages/admintools/receive_config.py" '
-        + shlex.join(args)
-    )
+    receiver = 'exec python3 -B "${ATLAS_HOME:-/opt/atlas}/packages/admintools/receive_config.py" "$@"'
+    command = shlex.join(["sh", "-c", receiver, "receive-config", *args])
     proc = subprocess.run(
         [
             "ssh",

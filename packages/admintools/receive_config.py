@@ -35,6 +35,25 @@ def changes(before: bytes, after: bytes) -> str:
     )
 
 
+def preserve_metadata(path: Path, candidate: Path, fd: int, info: os.stat_result | None) -> None:
+    if info is None:
+        os.fchmod(fd, 0o600)
+        return
+    current = os.fstat(fd)
+    if (current.st_uid, current.st_gid) != (info.st_uid, info.st_gid):
+        os.fchown(fd, info.st_uid, info.st_gid)
+    os.fchmod(fd, stat.S_IMODE(info.st_mode))
+    # Preserve ACLs and labels, including the absence of an inherited ACL.
+    source_attrs = set(os.listxattr(path))
+    candidate_attrs = set(os.listxattr(candidate))
+    for name in candidate_attrs - source_attrs:
+        os.removexattr(candidate, name)
+    for name in source_attrs:
+        value = os.getxattr(path, name)
+        if name not in candidate_attrs or os.getxattr(candidate, name) != value:
+            os.setxattr(candidate, name, value)
+
+
 def update(path: Path, data: bytes, *, dry_run: bool) -> dict[str, str]:
     # Lock the stable directory inode. Replacing config.yml changes its inode.
     directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
@@ -71,22 +90,7 @@ def update(path: Path, data: bytes, *, dry_run: bool) -> dict[str, str]:
                 return {"status": "would-update", "diff": changes(before, data)}
 
             with candidate.open("rb") as file:
-                if info is None:
-                    os.fchmod(file.fileno(), 0o600)
-                else:
-                    current = os.fstat(file.fileno())
-                    if (current.st_uid, current.st_gid) != (info.st_uid, info.st_gid):
-                        os.fchown(file.fileno(), info.st_uid, info.st_gid)
-                    os.fchmod(file.fileno(), stat.S_IMODE(info.st_mode))
-                    # Preserve ACLs and labels, including the absence of an inherited ACL.
-                    source_attrs = set(os.listxattr(path))
-                    candidate_attrs = set(os.listxattr(candidate))
-                    for name in candidate_attrs - source_attrs:
-                        os.removexattr(candidate, name)
-                    for name in source_attrs:
-                        value = os.getxattr(path, name)
-                        if name not in candidate_attrs or os.getxattr(candidate, name) != value:
-                            os.setxattr(candidate, name, value)
+                preserve_metadata(path, candidate, file.fileno(), info)
                 os.fsync(file.fileno())
             os.replace(candidate, path)
             os.fsync(directory)

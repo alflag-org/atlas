@@ -103,6 +103,12 @@ def test_joined_cluster_retries_unavailable_ssh(deployment, publish, tmp_path):
             subprocess.run(
                 ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmp_path / key], check=True
             )
+        # sshd checks every ancestor of an absolute AuthorizedKeysFile. The
+        # runner's system /tmp is world-writable; keep StrictModes enabled.
+        keys = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=Path.home())))
+        authorized = keys / "authorized_keys"
+        shutil.copy(tmp_path / "identity.pub", authorized)
+        authorized.chmod(0o600)
         ssh_port = port()
         known = tmp_path / "known_hosts"
         known.write_text("peer " + (tmp_path / "hostkey.pub").read_text())
@@ -143,7 +149,7 @@ def test_joined_cluster_retries_unavailable_ssh(deployment, publish, tmp_path):
         server = tmp_path / "sshd_config"
         server.write_text(
             f"ListenAddress 127.0.0.1\nPort {ssh_port}\nHostKey {tmp_path}/hostkey\n"
-            f"AuthorizedKeysFile {tmp_path}/identity.pub\nPidFile {tmp_path}/pid\n"
+            f"AuthorizedKeysFile {authorized}\nPidFile {tmp_path}/pid\n"
             f"PasswordAuthentication no\nKbdInteractiveAuthentication no\nUsePAM no\nForceCommand {login}\n"
         )
         sshd = shutil.which("sshd") or "/usr/sbin/sshd"
@@ -157,6 +163,8 @@ def test_joined_cluster_retries_unavailable_ssh(deployment, publish, tmp_path):
                 text=True,
                 check=False,
             )
-            assert result.returncode == 0, (result.stdout, result.stderr)
+            if result.returncode:
+                log.seek(0)
+                pytest.fail(f"{result.stdout}\n{result.stderr}\n{log.read().decode()}")
             assert "local\tunchanged" in result.stdout and f"peer\t{expected}" in result.stdout
             assert (peer_config.read_bytes() == data) == (not flags)

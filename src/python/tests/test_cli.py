@@ -74,9 +74,12 @@ def test_cli_rejects_unknown_command_tree() -> None:
 
 def test_cli_reports_user_errors(tmp_path: Path, monkeypatch, capsys) -> None:
     config = "programs: {}\n"
-    configure_environment(monkeypatch, tmp_path, config)
+    home, _etc, var = configure_environment(monkeypatch, tmp_path, config)
     assert main(["run", "missing"]) == 2
     assert "unknown command" in capsys.readouterr().err
+    assert main(["env", "create", "missing"]) == 2
+    assert "unknown program" in capsys.readouterr().err
+    assert not home.exists() and not var.exists()
     assert main(["check"]) == 0
     assert "ok:" in capsys.readouterr().out
 
@@ -105,9 +108,6 @@ def test_cli_non_verbose_and_check_failure_paths(tmp_path: Path, monkeypatch, ca
     (tmp_path / "etc/atlas/host.yml").write_text("bad: true\n", encoding="utf-8")
     assert main(["status"]) == 0
     assert "unavailable" in capsys.readouterr().out
-
-    assert main(["env", "create", "missing"]) == 2
-    assert "unknown program" in capsys.readouterr().err
 
 
 def test_cli_check_reports_command_and_host_failures(tmp_path: Path, monkeypatch, capsys) -> None:

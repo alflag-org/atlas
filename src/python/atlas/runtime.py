@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import AtlasConfig, ProgramConfig, RuntimeConfig
-from .paths import AtlasPaths
+from .paths import AtlasPaths, ensure_dirs
 
 
 @dataclass(frozen=True)
@@ -124,10 +124,9 @@ def runtime_selections(config: AtlasConfig) -> list[tuple[str, RuntimeConfig]]:
 
 def install_configured_runtimes(paths: AtlasPaths, config: AtlasConfig) -> list[Path]:
     """Register every interpreter selected by the host and programs."""
-    return [
-        ensure_runtime(paths, language, value)
-        for language, value in runtime_selections(config)
-    ]
+    selections = runtime_selections(config)
+    ensure_dirs(paths)
+    return [ensure_runtime(paths, language, value) for language, value in selections]
 
 
 def runtime_status(paths: AtlasPaths, config: AtlasConfig) -> list[RuntimeStatus]:

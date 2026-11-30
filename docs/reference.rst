@@ -126,6 +126,8 @@ and declared command runtime (``-`` for none). Listing performs no writes. Inval
 declarations exit 2 with diagnostics on stderr. ``atlas program list`` includes
 inline programs and packages with command declarations. Both use the same
 checks for duplicate registrations and shared dependency environments.
+Commands that write state validate the host configuration and package manifests
+before creating Atlas directories.
 
 Only immediate directories with a regular ``manifest.yml`` participate. An
 absent packages directory is empty. Atlas rejects symlinks at the packages
@@ -159,8 +161,10 @@ Generate shims after registering or changing a program:
    $ export PATH="/opt/atlas/shims:$PATH"
    $ host-diff web01
 
-Generated shims call ``python -m atlas.cli run <command>``. They do not contain a second
-execution implementation.
+Generated shims call ``python -m atlas.cli run <command>``. Generation checks the
+command catalog and every target path before updating the first shim. A command
+name collision or a target occupied by a manually managed file leaves existing
+shims in place.
 
 Runtimes and dependency environments
 ------------------------------------

@@ -115,6 +115,17 @@ def test_execution_validates_cwd_timeout_and_log_path(tmp_path: Path) -> None:
         execute(paths, config, command, [], timeout_seconds=0)
     paths.logs.rmdir()
     paths.logs.write_text("not a directory", encoding="utf-8")
+    with pytest.raises(ValueError, match="Atlas path must be a directory") as error:
+        execute(paths, config, command, [])
+    assert str(paths.logs) in str(error.value)
+
+    # A running command can also change the directory after the initial check.
+    paths.logs.unlink()
+    paths.logs.mkdir()
+    command.path.write_text(
+        "import os\nfrom pathlib import Path\n"
+        "logs = Path(os.environ['ATLAS_VAR_DIR']) / 'logs'\nlogs.rmdir()\nlogs.touch()\n"
+    )
     with pytest.raises(ValueError, match="logs path"):
         execute(paths, config, command, [])
 

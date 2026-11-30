@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 from .config import AtlasConfig, ProgramConfig
-from .paths import AtlasPaths
+from .paths import AtlasPaths, ensure_dirs
 from .runtime import check_executable, ensure_runtime, resolve_runtime, selection
 
 PERL_VARIABLES = (
@@ -105,7 +105,9 @@ def create_environment(
     """Create an empty dependency environment without installing program dependencies."""
     target = environment_path(paths, program)
     language = program.runtime.type
-    interpreter = ensure_runtime(paths, language, selection(config, program))
+    selected = selection(config, program)
+    ensure_dirs(paths)
+    interpreter = ensure_runtime(paths, language, selected)
     if target.exists() or target.is_symlink():
         _validate(target, interpreter, language)
         if language == "python":

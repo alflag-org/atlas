@@ -12,7 +12,7 @@ from .catalog import command_index, resolve_command
 from .config import AtlasConfig, ProgramConfig, load_config
 from .environments import create_environment, environment_executable, environment_path
 from .execution import execute
-from .paths import AtlasPaths, ensure_dirs, get_paths
+from .paths import AtlasPaths, get_paths
 from .runtime import (
     install_configured_runtimes,
     runtime_status,
@@ -150,7 +150,6 @@ def cmd_which(args: argparse.Namespace) -> int:
 def cmd_shim_generate(_: argparse.Namespace) -> int:
     """Generate shims for all discovered commands."""
     paths = get_paths()
-    ensure_dirs(paths)
     names = generate_shims(paths, _config(paths))
     for name in names:
         print(paths.shims / name)
@@ -160,7 +159,6 @@ def cmd_shim_generate(_: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     """Run one command through the shared executor."""
     paths = get_paths()
-    ensure_dirs(paths)
     config = _config(paths)
     command = resolve_command(config, args.command_name)
     command_args = args.args[1:] if args.args[:1] == ["--"] else args.args
@@ -180,7 +178,6 @@ def cmd_runtime_status(_: argparse.Namespace) -> int:
 def cmd_runtime_install(_: argparse.Namespace) -> int:
     """Register configured interpreters below the Atlas runtime path."""
     paths = get_paths()
-    ensure_dirs(paths)
     for path in install_configured_runtimes(paths, _config(paths)):
         print(path)
     return 0
@@ -208,9 +205,9 @@ def cmd_env_list(_: argparse.Namespace) -> int:
 def cmd_env_create(args: argparse.Namespace) -> int:
     """Create an empty dependency environment for one registered program."""
     paths = get_paths()
-    ensure_dirs(paths)
     config = _config(paths)
-    print(create_environment(paths, config, _program(config, args.program)))
+    program = _program(config, args.program)
+    print(create_environment(paths, config, program))
     return 0
 
 

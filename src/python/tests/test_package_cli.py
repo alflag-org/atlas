@@ -4,9 +4,65 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from atlas.cli import main
 
 from .support import configure_environment, write_native_command, write_python_command
+
+
+@pytest.mark.parametrize("argv", [
+    ["run", "probe"], ["env", "create", "tool"], ["runtime", "install"], ["shim", "generate"],
+])
+def test_invalid_manifest_fails_before_initialization(tmp_path, monkeypatch, capsys, argv):
+    home, _etc, var = configure_environment(monkeypatch, tmp_path, "{}")
+    root = home / "packages/tool"
+    root.mkdir(parents=True)
+    manifest = root / "manifest.yml"
+    manifest.write_text("version: 2")
+
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"{manifest}: unsupported manifest version: 2" in captured.err
+    assert list(home.iterdir()) == [root.parent]
+    assert not var.exists()
+
+
+@pytest.mark.parametrize(("runtime", "argv", "message"), [
+    ("native", ["env", "create", "tool"], "does not use a dependency environment"),
+    ("python", ["env", "create", "tool"], "runtime version or executable is not configured"),
+    ("python", ["runtime", "install"], "runtime version or executable is not configured"),
+    ("python", ["run", "probe"], "runtime version or executable is not configured"),
+])
+def test_invalid_runtime_request_fails_before_initialization(tmp_path, monkeypatch, capsys, runtime, argv, message):
+    home, _etc, var = configure_environment(monkeypatch, tmp_path, "{}")
+    root = home / "packages/tool"
+    write_python_command(root, "probe")
+    (root / "manifest.yml").write_text(f"version: 1\ncommands: {{runtime: {{type: {runtime}}}}}")
+
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert message in captured.err
+    assert list(home.iterdir()) == [root.parent]
+    assert not var.exists()
+
+
+@pytest.mark.parametrize("argv", [["run", "probe"], ["shim", "generate"]])
+def test_command_collision_fails_before_initialization(tmp_path, monkeypatch, capsys, argv):
+    home, _etc, var = configure_environment(monkeypatch, tmp_path, "{}")
+    for name in ("first", "second"):
+        root = home / "packages" / name
+        write_native_command(root, "probe")
+        (root / "manifest.yml").write_text("version: 1\ncommands: {runtime: {type: native}}")
+
+    assert main(argv) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "command name collision: probe found in programs: first, second" in captured.err
+    assert list(home.iterdir()) == [home / "packages"]
+    assert not var.exists()
 
 
 def test_package_lifecycle_and_isolated_python_dependency(tmp_path, monkeypatch, capfd):

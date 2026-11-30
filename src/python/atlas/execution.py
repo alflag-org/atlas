@@ -24,7 +24,7 @@ from .catalog import CommandRef
 from .config import AtlasConfig
 from .context import child_environment, execution_context, write_context
 from .environments import environment_executable, environment_path
-from .paths import AtlasPaths
+from .paths import AtlasPaths, ensure_dirs
 
 TIMEOUT_EXIT_CODE = 124
 MISSING_EXECUTABLE_EXIT_CODE = 127
@@ -166,6 +166,7 @@ def execute(
     )
     argv, interpreter, environment_path_value = _command_argv(paths, config, command)
     argv.extend(args)
+    ensure_dirs(paths)
     write_context(context_file, payload)
     timed_out = False
     process: subprocess.Popen[object] | None = None

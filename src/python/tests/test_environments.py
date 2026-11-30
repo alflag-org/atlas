@@ -32,7 +32,11 @@ def perl():
 
 
 def configuration(tmp_path, language, executable):
-    paths = get_paths({"ATLAS_HOME": str(tmp_path / "atlas")})
+    paths = get_paths({
+        "ATLAS_HOME": str(tmp_path / "atlas"),
+        "ATLAS_ETC_DIR": str(tmp_path / "etc"),
+        "ATLAS_VAR_DIR": str(tmp_path / "var"),
+    })
     program = ProgramConfig(
         "tool", tmp_path / "program", ProgramRuntime(language, environment="tool")
     )

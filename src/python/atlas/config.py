@@ -9,7 +9,7 @@ from typing import Any
 
 from atlas_core._yaml import load_yaml_file
 
-from .packages import discover_manifests
+from .packages import discover_manifests, load_manifest
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 RESERVED_NAMES = {"atlas"}
@@ -139,20 +139,28 @@ def _program_runtime(name: str, raw: Any, label: str) -> ProgramRuntime:
     runtime_type = _required_string(runtime_raw, "type", f"{label}.runtime")
     if runtime_type == "native":
         _only(runtime_raw, {"type"}, f"{label}.runtime")
-        runtime = ProgramRuntime(type="native")
-    elif runtime_type in {"python", "perl"}:
-        _only(runtime_raw, {"type", "version", "environment"}, f"{label}.runtime")
-        version = _runtime_version(runtime_raw, f"{label}.runtime")
-        environment = _optional_string(runtime_raw, "environment", f"{label}.runtime") or name
-        validate_name(environment, kind="environment")
-        runtime = ProgramRuntime(
-            type=runtime_type,
-            version=version,
-            environment=environment,
-        )
-    else:
+        return ProgramRuntime(type="native")
+    if runtime_type not in {"python", "perl"}:
         raise ValueError(f"{label}.runtime.type must be python, perl or native")
-    return runtime
+    _only(runtime_raw, {"type", "version", "environment"}, f"{label}.runtime")
+    version = _runtime_version(runtime_raw, f"{label}.runtime")
+    environment = _optional_string(runtime_raw, "environment", f"{label}.runtime") or name
+    validate_name(environment, kind="environment")
+    return ProgramRuntime(runtime_type, version, environment)
+
+
+def _register_program(
+    program: ProgramConfig,
+    programs: dict[str, ProgramConfig],
+    owners: dict[tuple[str, str], str],
+) -> None:
+    environment = program.runtime.environment
+    if environment is not None:
+        key = (program.runtime.type, environment)
+        if key in owners:
+            raise ValueError(f"environment is assigned to multiple programs: {owners[key]}, {program.name}")
+        owners[key] = program.name
+    programs[program.name] = program
 
 
 def load_config(path: Path, *, packages_dir: Path | None = None) -> AtlasConfig:
@@ -162,32 +170,23 @@ def load_config(path: Path, *, packages_dir: Path | None = None) -> AtlasConfig:
     runtime = _load_runtime(raw.get("runtime"))
     programs_raw = _mapping(raw.get("programs", {}), "programs")
     programs: dict[str, ProgramConfig] = {}
+    owners: dict[tuple[str, str], str] = {}
     for raw_name, raw_program in programs_raw.items():
         if not isinstance(raw_name, str):
             raise TypeError("program name must be a string")
         name = validate_name(raw_name, kind="program")
-        programs[name] = _load_program(name, raw_program)
+        _register_program(_load_program(name, raw_program), programs, owners)
 
     packages: dict[str, Path] = {}
-    if packages_dir is not None:
-        for manifest, declaration in discover_manifests(packages_dir):
-            root = manifest.parent
-            name = validate_name(root.name, kind=f"package ({manifest})")
-            if name in programs:
-                raise ValueError(f"duplicate registration for {name}: {path} and {manifest}")
-            packages[name] = root
-            if "commands" in declaration:
-                command_runtime = _program_runtime(name, declaration["commands"]["runtime"], "commands")
-                programs[name] = ProgramConfig(name, root, command_runtime)
-
-    environment_owners: dict[tuple[str, str], str] = {}
-    for name, program in programs.items():
-        if program.runtime.environment is not None:
-            key = (program.runtime.type, program.runtime.environment)
-            previous = environment_owners.get(key)
-            if previous is not None:
-                raise ValueError(
-                    f"environment is assigned to multiple programs: {previous}, {name}"
-                )
-            environment_owners[key] = name
+    for manifest in discover_manifests(packages_dir):
+        root = manifest.parent
+        name = validate_name(root.name, kind=f"package ({manifest})")
+        if name in programs:
+            raise ValueError(f"duplicate registration for {name}: {path} and {manifest}")
+        declaration = load_manifest(manifest)
+        packages[name] = root
+        if "commands" not in declaration:
+            continue
+        command_runtime = _program_runtime(name, declaration["commands"]["runtime"], "commands")
+        _register_program(ProgramConfig(name, root, command_runtime), programs, owners)
     return AtlasConfig(path=path, runtime=runtime, programs=programs, packages=packages)

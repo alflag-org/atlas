@@ -94,8 +94,8 @@ def test_only_immediate_manifests_are_discovered(tmp_path):
     (directory / "notes.txt").touch()
     write_manifest(directory / "checkout", "nested", "version: 1")
     assert not load_config(host, packages_dir=directory).packages
-    bad = write_manifest(directory, "invalid_name", "version: 1")
-    with pytest.raises(ValueError) as error:
+    bad = write_manifest(directory, "invalid_name", "version: 2")
+    with pytest.raises(ValueError, match="invalid package") as error:
         load_config(host, packages_dir=directory)
     assert str(bad) in str(error.value)
 
@@ -129,14 +129,15 @@ def test_name_and_environment_conflicts_include_all_sources(tmp_path):
     host = tmp_path / "config.yml"
     host.write_text("programs: {inline: {root: /srv/tool, runtime: {type: python}}}")
     directory = tmp_path / "packages"
-    manifest = write_manifest(directory, "inline", "version: 1")
-    with pytest.raises(ValueError) as error:
+    manifest = write_manifest(directory, "inline", "version: 2")
+    with pytest.raises(ValueError, match="duplicate registration for inline") as error:
         load_config(host, packages_dir=directory)
     assert str(host) in str(error.value) and str(manifest) in str(error.value)
     manifest.parent.rename(directory / "discovered")
     (directory / "discovered/manifest.yml").write_text(
         "version: 1\ncommands: {runtime: {type: python, environment: inline}}"
     )
+    write_manifest(directory, "later", "version: 2")
     with pytest.raises(ValueError, match="multiple programs: inline, discovered"):
         load_config(host, packages_dir=directory)
 

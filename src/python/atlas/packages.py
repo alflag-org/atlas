@@ -16,6 +16,7 @@ from atlas_core._yaml import load_yaml_file
 
 if TYPE_CHECKING:
     from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import ValidationError
 
 
 @cache
@@ -26,7 +27,20 @@ def _v1_validator() -> Draft202012Validator:
     return Draft202012Validator(json.loads(resource.read_text(encoding="utf-8")))
 
 
-def _load_manifest(path: Path) -> dict[str, Any]:
+def _validation_message(error: ValidationError, validator: Draft202012Validator) -> str:
+    """Select a field diagnostic from the matching runtime branch of v1."""
+    if not error.context or not isinstance(error.instance, dict):
+        return f"{error.json_path}: {error.message}"
+    for cause in error.context:
+        branch = error.validator_value[cause.schema_path[0]]
+        discriminator = validator.evolve(schema=branch["properties"]["type"])
+        if discriminator.is_valid(error.instance.get("type")):
+            return f"{cause.json_path}: {cause.message}"
+    return f"{error.json_path}.type must be python, perl or native"
+
+
+def load_manifest(path: Path) -> dict[str, Any]:
+    """Read one manifest after the caller has accepted its package identity."""
     try:
         raw = load_yaml_file(path)
         if not isinstance(raw, dict):
@@ -39,25 +53,16 @@ def _load_manifest(path: Path) -> dict[str, Any]:
         validator = _v1_validator()
         error = next(validator.iter_errors(raw), None)
         if error is not None:
-            # For a oneOf failure, report the field in the declared runtime's branch.
-            if error.context and isinstance(error.instance, dict):
-                for cause in error.context:
-                    branch = error.validator_value[cause.schema_path[0]]
-                    if validator.evolve(schema=branch["properties"]["type"]).is_valid(
-                        error.instance.get("type")
-                    ):
-                        error = cause
-                        break
-                else:
-                    raise ValueError(f"{error.json_path}.type must be python, perl or native")
-            raise ValueError(f"{error.json_path}: {error.message}")
+            raise ValueError(_validation_message(error, validator))
         return raw
     except (TypeError, ValueError, yaml.YAMLError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
 
 
-def discover_manifests(directory: Path) -> Iterator[tuple[Path, dict[str, Any]]]:
+def discover_manifests(directory: Path | None) -> Iterator[Path]:
     """Yield regular manifests from immediate package directories in name order."""
+    if directory is None:
+        return
     directory = directory.absolute()
     try:
         mode = directory.lstat().st_mode
@@ -78,4 +83,4 @@ def discover_manifests(directory: Path) -> Iterator[tuple[Path, dict[str, Any]]]
             continue
         if not stat.S_ISREG(mode):
             raise ValueError(f"manifest must be a regular file: {path}")
-        yield path, _load_manifest(path)
+        yield path

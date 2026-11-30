@@ -40,7 +40,7 @@ include = [
 dependencies = {file = ["atlas/support-requirements.txt"]}
 
 [tool.setuptools.package-data]
-atlas = ["support-requirements.txt"]
+atlas = ["support-requirements.txt", "manifest-v1.schema.json"]
 atlas_core = ["py.typed"]
 
 [tool.pytest.ini_options]

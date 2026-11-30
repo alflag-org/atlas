@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from atlas_core._yaml import load_yaml_file
+
+from .packages import discover_manifests
 
 NAME_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 RESERVED_NAMES = {"atlas"}
@@ -46,6 +48,7 @@ class AtlasConfig:
     path: Path
     runtime: dict[str, RuntimeConfig]
     programs: dict[str, ProgramConfig]
+    packages: dict[str, Path] = field(default_factory=dict)
 
 
 def validate_name(name: str, *, kind: str = "name") -> str:
@@ -128,7 +131,11 @@ def _load_program(name: str, raw: Any) -> ProgramConfig:
     entry = _mapping(raw, label)
     _only(entry, {"root", "runtime"}, label)
     root = _absolute_path(_required_string(entry, "root", label), f"{label}.root")
-    runtime_raw = _mapping(entry.get("runtime"), f"{label}.runtime")
+    return ProgramConfig(name, root, _program_runtime(name, entry.get("runtime"), label))
+
+
+def _program_runtime(name: str, raw: Any, label: str) -> ProgramRuntime:
+    runtime_raw = _mapping(raw, f"{label}.runtime")
     runtime_type = _required_string(runtime_raw, "type", f"{label}.runtime")
     if runtime_type == "native":
         _only(runtime_raw, {"type"}, f"{label}.runtime")
@@ -145,22 +152,36 @@ def _load_program(name: str, raw: Any) -> ProgramConfig:
         )
     else:
         raise ValueError(f"{label}.runtime.type must be python, perl or native")
-    return ProgramConfig(name=name, root=root, runtime=runtime)
+    return runtime
 
 
-def load_config(path: Path) -> AtlasConfig:
-    """Load and strictly validate ``config.yml``."""
+def load_config(path: Path, *, packages_dir: Path | None = None) -> AtlasConfig:
+    """Load host settings and combine inline programs with deployed packages."""
     raw = _mapping(load_yaml_file(path), "config.yml")
     _only(raw, {"runtime", "programs"}, "config.yml")
     runtime = _load_runtime(raw.get("runtime"))
     programs_raw = _mapping(raw.get("programs", {}), "programs")
     programs: dict[str, ProgramConfig] = {}
-    environment_owners: dict[tuple[str, str], str] = {}
     for raw_name, raw_program in programs_raw.items():
         if not isinstance(raw_name, str):
             raise TypeError("program name must be a string")
         name = validate_name(raw_name, kind="program")
-        program = _load_program(name, raw_program)
+        programs[name] = _load_program(name, raw_program)
+
+    packages: dict[str, Path] = {}
+    if packages_dir is not None:
+        for manifest, declaration in discover_manifests(packages_dir):
+            root = manifest.parent
+            name = validate_name(root.name, kind=f"package ({manifest})")
+            if name in programs:
+                raise ValueError(f"duplicate registration for {name}: {path} and {manifest}")
+            packages[name] = root
+            if "commands" in declaration:
+                command_runtime = _program_runtime(name, declaration["commands"]["runtime"], "commands")
+                programs[name] = ProgramConfig(name, root, command_runtime)
+
+    environment_owners: dict[tuple[str, str], str] = {}
+    for name, program in programs.items():
         if program.runtime.environment is not None:
             key = (program.runtime.type, program.runtime.environment)
             previous = environment_owners.get(key)
@@ -169,5 +190,4 @@ def load_config(path: Path) -> AtlasConfig:
                     f"environment is assigned to multiple programs: {previous}, {name}"
                 )
             environment_owners[key] = name
-        programs[name] = program
-    return AtlasConfig(path=path, runtime=runtime, programs=programs)
+    return AtlasConfig(path=path, runtime=runtime, programs=programs, packages=packages)

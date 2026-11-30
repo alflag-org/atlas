@@ -10,7 +10,7 @@ state, provider operations, inventory, and scheduling belong to those programs.
 
 ## Configuration
 
-`/etc/atlas/config.yml` registers programs that already exist on the host:
+`/etc/atlas/config.yml` selects host interpreters and can register programs at existing paths:
 
 ```yaml
 runtime:
@@ -40,6 +40,20 @@ Python and Perl commands are discovered below `commands/**/*.py` and `commands/*
 respectively. Native commands are executable files
 below `commands/` or `bin/`. Nested paths become hyphenated command names, so
 `commands/host/diff.py` becomes `host-diff`. Duplicate names fail closed.
+
+To deploy a package without editing each host's configuration, place its tree at
+`/opt/atlas/packages/<name>/` with a [v1 manifest](src/python/atlas/manifest-v1.schema.json).
+For example, `manifest.yml` in a Python command package contains:
+
+```yaml
+version: 1
+commands:
+  runtime:
+    type: python
+```
+
+A package that only exposes an API can use `version: 1` alone. Use
+`atlas package list --verbose` to inspect deployed packages, including ones with zero commands.
 
 The host identity is separate from program configuration:
 

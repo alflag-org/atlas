@@ -6,7 +6,10 @@ This file supplements the global repository guidance with Atlas's execution and 
 
 - Atlas registers locally present programs, selects Python and Perl interpreters, creates per-program
   dependency environments, discovers commands, generates shims, and records completed executions.
-- Host-owned `/etc/atlas/config.yml` registers programs. Python commands are files under
+- Host-owned `/etc/atlas/config.yml` registers inline programs. Deployment to
+  `$ATLAS_HOME/packages/<name>/manifest.yml` opts a package into static discovery.
+  Its optional command declaration uses the same program catalog. Keep manifest v1 frozen.
+  Python commands are files under
   `commands/**/*.py` and Perl commands under `commands/**/*.pl`; native commands are executables under `commands/` or `bin/`. Duplicate
   command names fail closed. Keep discovery and shims consistent across all registered programs.
 - Program owners manage source history, dependencies, inventory, desired state, infrastructure

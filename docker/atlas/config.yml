@@ -5,11 +5,6 @@ runtime:
   perl:
     executable: /usr/bin/perl
 programs:
-  basic:
-    root: /workspace/examples/basic-program
-    runtime:
-      type: python
-      environment: basic
   inventory:
     root: /workspace/examples/perl-program
     runtime:

@@ -22,6 +22,7 @@ RUN python -m pip install --upgrade pip==26.2 \
     && python -m pip install -e './src/python[dev]'
 
 COPY . .
+COPY examples/basic-program /opt/atlas/packages/basic
 RUN mkdir -p "$ATLAS_ETC_DIR" "$ATLAS_VAR_DIR" \
     && cp docker/atlas/config.yml "$ATLAS_ETC_DIR/config.yml" \
     && cp docker/atlas/host.yml "$ATLAS_ETC_DIR/host.yml" \

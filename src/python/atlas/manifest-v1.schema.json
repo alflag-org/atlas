@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Package manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "description": "Manifest format version. The YAML loader requires an integer scalar.",
+      "type": "integer",
+      "const": 1
+    },
+    "commands": {
+      "description": "Omit to expose zero commands.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime"],
+      "properties": {
+        "runtime": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "type": { "enum": ["python", "perl"] },
+                "version": {
+                  "description": "Interpreter selector. Omit to inherit the host selection.",
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*(?![\\s\\S])",
+                  "not": { "const": "configured" }
+                },
+                "environment": {
+                  "description": "Environment name. Omit to use the package directory name.",
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?![\\s\\S])",
+                  "not": { "const": "atlas" }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["type"],
+              "properties": {
+                "type": { "const": "native" }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

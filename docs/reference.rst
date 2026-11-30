@@ -1,9 +1,9 @@
 Operator reference
 ==================
 
-Install Atlas as the host-side runtime and keep the automation programs it executes outside the
-Atlas directory. Atlas owns runtime links, dependency environments, generated shims, context files, and run
-records.
+Install Atlas as the host-side runtime. Deploy automation packages in its dedicated
+package directory or register existing program trees at other paths in host configuration.
+Atlas owns runtime links, dependency environments, generated shims, context files, and run records.
 
 Filesystem layout
 -----------------
@@ -17,6 +17,7 @@ The default layout is:
    └── host.yml
 
    /opt/atlas/
+   ├── packages/
    ├── runtimes/
    │   ├── python/
    │   └── perl/
@@ -79,6 +80,68 @@ used as a version name.
 Install and update program trees with the program's own packaging or deployment tools.
 Atlas uses the local files without managing their versions.
 
+Deploy packages
+---------------
+
+Place each complete package at ``/opt/atlas/packages/<name>/``, or below
+``$ATLAS_HOME/packages/`` when using an alternate home. The directory supplies
+the package name and root. Supply host runtime selections in ``config.yml`` as
+usual (an empty mapping ``{}`` is sufficient for native or API-only packages).
+Use the normal program name rules, for example ``site-tools``. The deployment
+account controls write access to this directory and deploys or removes the trees.
+
+A package that supplies Python commands includes this ``manifest.yml`` at its root:
+
+.. code-block:: yaml
+
+   version: 1
+   commands:
+     runtime:
+       type: python
+
+An API-only package can declare just ``version: 1``. Atlas lists it without
+importing its code, exposing executables or requiring a dependency environment.
+Install importable libraries into their consumer's environment using the language's
+packaging tools. Ordinary dependencies need a manifest only if the host should
+discover them as packages.
+
+The :download:`v1 JSON Schema <../src/python/atlas/manifest-v1.schema.json>`
+ships with Atlas. The loader accepts one YAML mapping with an integer
+``version: 1``. Duplicate keys, unknown keys at any level, unsupported versions
+and malformed field values are errors. When present, ``commands`` requires
+``runtime.type`` to be ``python``, ``perl``, or ``native``. Python and Perl accept
+an optional string ``version`` (quote numeric selectors) and ``environment`` name,
+with the same defaults as inline programs. Native accepts only ``type``.
+Changes to the accepted fields, types or defaults require a new manifest version.
+
+.. code-block:: console
+
+   $ atlas package list --verbose
+   client-lib  /opt/atlas/packages/client-lib  -
+   site-tools  /opt/atlas/packages/site-tools  python
+
+``atlas package list`` reads the host configuration and prints discovered package names
+in sorted order. Verbose output has three tab-separated fields: name, absolute root,
+and declared command runtime (``-`` for none). Listing performs no writes. Invalid
+declarations exit 2 with diagnostics on stderr. ``atlas program list`` includes
+inline programs and packages with command declarations. Both use the same
+checks for duplicate registrations and shared dependency environments.
+Commands that write state validate the host configuration and package manifests
+before creating Atlas directories.
+
+Only immediate directories with a regular ``manifest.yml`` participate. An
+absent packages directory is empty. Atlas rejects symlinks at the packages
+directory, its immediate entries and package manifests. Stage new trees outside
+the directory. The next invocation observes a placement or removal. Run
+``atlas shim generate`` to update the shell commands after the set changes.
+Removing a package preserves its dependency environment and run records.
+
+To migrate an inline program, keep its name and runtime settings, coordinate
+placement with removal of its entry from ``programs``, and run
+``atlas command list --verbose`` and ``atlas check`` after cutover. Registering
+the same name in both locations fails. Review source paths in scripts and editable
+dependencies when moving the program tree.
+
 Command discovery and shims
 ---------------------------
 
@@ -98,13 +161,20 @@ Generate shims after registering or changing a program:
    $ export PATH="/opt/atlas/shims:$PATH"
    $ host-diff web01
 
-Generated shims call ``python -m atlas.cli run <command>``. They do not contain a second
-execution implementation.
+Generated shims invoke ``python -m atlas.cli run`` and forward every argument,
+including an initial literal ``--``. From the CLI, ``atlas run host-diff -- -- -n`` passes ``--`` and
+``-n`` to ``host-diff``. Regenerate existing shims after upgrading to get this behavior.
+
+Generation checks the command catalog and every target path before updating
+the first shim. An unreadable command directory, a command name collision, or
+a target occupied by a manually managed file leaves existing shims in place.
+Atlas recognizes generated files by their shell shebang and exact second-line
+marker ``# atlas-shim: generated``.
 
 Runtimes and dependency environments
 ------------------------------------
 
-These commands are operator actions against host-owned ``config.yml``. They do not change
+These commands use the host's interpreter settings and registered command runtimes. They do not change
 program sources, dependency declarations, lock files, or snapshots:
 
 * ``atlas runtime status`` prints language, selected version (or ``configured``), availability,
@@ -121,6 +191,8 @@ program sources, dependency declarations, lock files, or snapshots:
 * ``atlas env list`` prints program, language, absolute environment path, and ``ready``,
   ``missing``, or ``invalid``. It does not create environments. Use ``atlas check`` to fail a
   health check when an interpreter or environment is unavailable or invalid.
+  Once the configuration and manifests load, the check reports independent
+  catalog, host, runtime, and environment errors together on stderr.
 
 Creation and installation exit zero on success and print affected paths. Unknown programs,
 native programs passed to ``env create``, invalid configuration, missing tools, failed manager

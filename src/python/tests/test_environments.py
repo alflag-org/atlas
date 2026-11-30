@@ -32,7 +32,11 @@ def perl():
 
 
 def configuration(tmp_path, language, executable):
-    paths = get_paths({"ATLAS_HOME": str(tmp_path / "atlas")})
+    paths = get_paths({
+        "ATLAS_HOME": str(tmp_path / "atlas"),
+        "ATLAS_ETC_DIR": str(tmp_path / "etc"),
+        "ATLAS_VAR_DIR": str(tmp_path / "var"),
+    })
     program = ProgramConfig(
         "tool", tmp_path / "program", ProgramRuntime(language, environment="tool")
     )
@@ -107,8 +111,9 @@ def test_python_uses_venv_and_separates_dependencies(tmp_path):
     assert execute(paths, config, command_index(config)["isolated"], []) == 0
 
 
-def test_perl_paths_context_shims_and_isolation(tmp_path, monkeypatch, capfd, perl):
-    root = tmp_path / "program"
+@pytest.mark.parametrize("registration", ["inline", "manifest"])
+def test_perl_paths_context_shims_and_isolation(tmp_path, monkeypatch, capfd, perl, registration):
+    root = tmp_path / ("opt/atlas/packages/inventory" if registration == "manifest" else "program")
     commands = root / "commands/host"
     commands.mkdir(parents=True)
     (root / "lib").mkdir()
@@ -126,10 +131,11 @@ print encode_json({ context => $context, args => \\@ARGV, inc => \\@INC,
 print STDERR "diagnostic\\n";
 exit 7;
 """)
-    text = f"""runtime:
-  perl:
-    executable: {perl}
-programs:
+    text = f"runtime:\n  perl:\n    executable: {perl}\n"
+    if registration == "manifest":
+        (root / "manifest.yml").write_text("version: 1\ncommands: {runtime: {type: perl}}")
+    else:
+        text += f"""programs:
   inventory:
     root: {root}
     runtime:
@@ -245,6 +251,28 @@ def test_python_detects_replaced_interpreter(tmp_path):
     interpreter.symlink_to("/bin/sh")
     with pytest.raises(ValueError, match="does not match"):
         environments.environment_executable(paths, config, program)
+    with pytest.raises(ValueError, match="does not match"):
+        environments.create_environment(paths, config, program)
+    assert interpreter.resolve() == Path("/bin/sh").resolve()
+
+
+def test_failed_venv_creation_reports_the_error_and_can_be_retried(tmp_path, monkeypatch, capfd):
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\necho 'venv unavailable'\nexit 17\n")
+    python.chmod(0o755)
+    home, etc, _var = configure_environment(monkeypatch, tmp_path, f"runtime: {{python: {{executable: {python}}}}}")
+    root = home / "packages/tool"
+    root.mkdir(parents=True)
+    (root / "manifest.yml").write_text("version: 1\ncommands: {runtime: {type: python}}")
+    assert main(["env", "create", "tool"]) == 2
+    result = capfd.readouterr()
+    assert not result.out and "venv unavailable" in result.err and "venv exited 17" in result.err
+    target = home / "environments/python/tool"
+    assert not target.exists()
+
+    (etc / "config.yml").write_text(f"runtime: {{python: {{executable: {sys.executable}}}}}")
+    assert main(["env", "create", "tool"]) == 0
+    assert capfd.readouterr().out.strip() == str(target)
 
 
 def test_real_xs_load_and_interpreter_change_rejection(tmp_path, perl):

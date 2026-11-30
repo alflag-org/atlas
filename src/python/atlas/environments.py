@@ -10,7 +10,7 @@ import subprocess
 from pathlib import Path
 
 from .config import AtlasConfig, ProgramConfig
-from .paths import AtlasPaths
+from .paths import AtlasPaths, ensure_dirs
 from .runtime import check_executable, ensure_runtime, resolve_runtime, selection
 
 PERL_VARIABLES = (
@@ -83,8 +83,11 @@ def environment_path(paths: AtlasPaths, program: ProgramConfig) -> Path:
     return paths.environment(program.runtime.type, program.runtime.environment)
 
 
-def _python_executable(target: Path) -> Path:
-    return check_executable(target / "bin/python", "environment Python executable")
+def _python_executable(target: Path, interpreter: Path) -> Path:
+    executable = check_executable(target / "bin/python", "environment Python executable")
+    if executable.resolve() != interpreter.resolve():
+        raise ValueError(f"environment Python does not match selected interpreter: {target}")
+    return executable
 
 
 def _validate(target: Path, interpreter: Path, language: str) -> None:
@@ -105,11 +108,13 @@ def create_environment(
     """Create an empty dependency environment without installing program dependencies."""
     target = environment_path(paths, program)
     language = program.runtime.type
-    interpreter = ensure_runtime(paths, language, selection(config, program))
+    selected = selection(config, program)
+    ensure_dirs(paths)
+    interpreter = ensure_runtime(paths, language, selected)
     if target.exists() or target.is_symlink():
         _validate(target, interpreter, language)
         if language == "python":
-            _python_executable(target)
+            _python_executable(target, interpreter)
         return target
     target.parent.mkdir(parents=True, exist_ok=True)
     target.mkdir()
@@ -117,8 +122,11 @@ def create_environment(
         identity = _identity(interpreter, language)
         if language == "python":
             # venv writes absolute shebangs, so create it at its final location.
-            subprocess.run([str(interpreter), "-m", "venv", str(target)], check=True)
-            _python_executable(target)
+            # venv may write its installation diagnostic to stdout.
+            result = subprocess.run([str(interpreter), "-m", "venv", str(target)], stdout=2, check=False)
+            if result.returncode:
+                raise RuntimeError(f"Python venv exited {result.returncode} while creating {target}")
+            _python_executable(target, interpreter)
         else:
             (target / "bin").mkdir()
             (target / "lib/perl5").mkdir(parents=True)
@@ -141,12 +149,7 @@ def environment_executable(
     interpreter = resolve_runtime(language, selection(config, program))
     _validate(target, interpreter, language)
     if language == "python":
-        executable = _python_executable(target)
-        if executable.resolve() != interpreter:
-            raise ValueError(
-                f"environment Python does not match selected interpreter: {target}"
-            )
-        return executable
+        return _python_executable(target, interpreter)
     return interpreter
 
 

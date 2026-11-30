@@ -12,7 +12,7 @@ from .catalog import command_index, resolve_command
 from .config import AtlasConfig, ProgramConfig, load_config
 from .environments import create_environment, environment_executable, environment_path
 from .execution import execute
-from .paths import AtlasPaths, ensure_dirs, get_paths
+from .paths import AtlasPaths, get_paths
 from .runtime import (
     install_configured_runtimes,
     runtime_status,
@@ -21,7 +21,7 @@ from .shims import generate_shims
 
 
 def _config(paths: AtlasPaths) -> AtlasConfig:
-    return load_config(paths.config_file)
+    return load_config(paths.config_file, packages_dir=paths.home / "packages")
 
 
 def _program(config: AtlasConfig, name: str) -> ProgramConfig:
@@ -39,7 +39,7 @@ def cmd_status(_: argparse.Namespace) -> int:
     host_id = "unavailable"
     try:
         host_id = get_host(paths.host_file).id
-    except (FileNotFoundError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError):
         pass
     print(f"config file: {paths.config_file}")
     print(f"host file: {paths.host_file}")
@@ -65,19 +65,20 @@ def cmd_check(_: argparse.Namespace) -> int:
         failures.append(str(exc))
     try:
         get_host(paths.host_file)
-    except (FileNotFoundError, TypeError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         failures.append(str(exc))
-    for status in runtime_status(paths, config):
+    for status in runtime_status(paths, config, errors=failures):
         if not status.available:
             failures.append(f"{status.type} runtime unavailable: {status.version}")
     for program in config.programs.values():
-        if program.runtime.type != "native":
-            try:
-                environment_executable(paths, config, program)
-            except (FileNotFoundError, PermissionError, ValueError) as exc:
-                failures.append(str(exc))
+        if program.runtime.type == "native":
+            continue
+        try:
+            environment_executable(paths, config, program)
+        except (OSError, RuntimeError, ValueError) as exc:
+            failures.append(str(exc))
     if failures:
-        for failure in failures:
+        for failure in dict.fromkeys(failures):
             print(f"atlas check: {failure}", file=sys.stderr)
         return 2
     print(f"ok: {len(config.programs)} programs, {len(commands)} commands")
@@ -117,6 +118,18 @@ def cmd_program_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_package_list(args: argparse.Namespace) -> int:
+    """List deployed packages, including ones without command declarations."""
+    config = _config(get_paths())
+    for name, root in config.packages.items():
+        if args.verbose:
+            program = config.programs.get(name)
+            print(f"{name}\t{root}\t{program.runtime.type if program else '-'}")
+        else:
+            print(name)
+    return 0
+
+
 def cmd_command_list(args: argparse.Namespace) -> int:
     """List discovered public commands."""
     commands = command_index(_config(get_paths()))
@@ -138,7 +151,6 @@ def cmd_which(args: argparse.Namespace) -> int:
 def cmd_shim_generate(_: argparse.Namespace) -> int:
     """Generate shims for all discovered commands."""
     paths = get_paths()
-    ensure_dirs(paths)
     names = generate_shims(paths, _config(paths))
     for name in names:
         print(paths.shims / name)
@@ -148,11 +160,9 @@ def cmd_shim_generate(_: argparse.Namespace) -> int:
 def cmd_run(args: argparse.Namespace) -> int:
     """Run one command through the shared executor."""
     paths = get_paths()
-    ensure_dirs(paths)
     config = _config(paths)
     command = resolve_command(config, args.command_name)
-    command_args = args.args[1:] if args.args[:1] == ["--"] else args.args
-    return execute(paths, config, command, command_args, timeout_seconds=args.timeout)
+    return execute(paths, config, command, args.args, timeout_seconds=args.timeout)
 
 
 def cmd_runtime_status(_: argparse.Namespace) -> int:
@@ -168,7 +178,6 @@ def cmd_runtime_status(_: argparse.Namespace) -> int:
 def cmd_runtime_install(_: argparse.Namespace) -> int:
     """Register configured interpreters below the Atlas runtime path."""
     paths = get_paths()
-    ensure_dirs(paths)
     for path in install_configured_runtimes(paths, _config(paths)):
         print(path)
     return 0
@@ -196,9 +205,9 @@ def cmd_env_list(_: argparse.Namespace) -> int:
 def cmd_env_create(args: argparse.Namespace) -> int:
     """Create an empty dependency environment for one registered program."""
     paths = get_paths()
-    ensure_dirs(paths)
     config = _config(paths)
-    print(create_environment(paths, config, _program(config, args.program)))
+    program = _program(config, args.program)
+    print(create_environment(paths, config, program))
     return 0
 
 
@@ -216,6 +225,12 @@ def build_parser() -> argparse.ArgumentParser:
     secret_check = secrets_sub.add_parser("check")
     secret_check.add_argument("names", nargs="+")
     secret_check.set_defaults(func=cmd_secret_check)
+
+    package = sub.add_parser("package")
+    package_sub = package.add_subparsers(dest="package_command", required=True)
+    package_list = package_sub.add_parser("list")
+    package_list.add_argument("--verbose", action="store_true")
+    package_list.set_defaults(func=cmd_package_list)
 
     program = sub.add_parser("program")
     program_sub = program.add_subparsers(dest="program_command", required=True)

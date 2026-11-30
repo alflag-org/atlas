@@ -70,7 +70,11 @@ def test_resolution_and_install_errors(tmp_path, monkeypatch):
 
 
 def test_defaults_overrides_links_and_status(tmp_path, monkeypatch):
-    paths = get_paths({"ATLAS_HOME": str(tmp_path)})
+    paths = get_paths({
+        "ATLAS_HOME": str(tmp_path),
+        "ATLAS_ETC_DIR": str(tmp_path / "etc"),
+        "ATLAS_VAR_DIR": str(tmp_path / "var"),
+    })
     selected = RuntimeConfig("3.14", Path(sys.executable))
     item = ProgramConfig("tool", tmp_path, ProgramRuntime("python", environment="tool"))
     native = ProgramConfig("native", tmp_path, ProgramRuntime("native"))

@@ -36,15 +36,22 @@ def _command_name(relative: Path, *, interpreted: bool) -> str:
     return name
 
 
+def _raise_walk_error(error: OSError) -> None:
+    # os.walk would otherwise return a partial catalog for an unreadable subtree.
+    raise error
+
+
 def _walk_files(directory: Path) -> list[Path]:
-    if directory.is_symlink():
-        raise ValueError(f"commands directory must not be a symlink: {directory}")
-    if not directory.exists():
+    try:
+        mode = directory.lstat().st_mode
+    except FileNotFoundError:
         return []
-    if not directory.is_dir():
+    if stat.S_ISLNK(mode):
+        raise ValueError(f"commands directory must not be a symlink: {directory}")
+    if not stat.S_ISDIR(mode):
         raise ValueError(f"commands directory must be a directory: {directory}")
     files: list[Path] = []
-    for root, directories, names in os.walk(directory, followlinks=False):
+    for root, directories, names in os.walk(directory, onerror=_raise_walk_error, followlinks=False):
         root_path = Path(root)
         for name in sorted(directories):
             path = root_path / name
@@ -65,14 +72,9 @@ def discover_commands(program: ProgramConfig) -> list[CommandRef]:
     root = program.root
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"program root not found: {root}")
-    directories: list[tuple[Path, bool]] = []
-    commands_dir = root / "commands"
-    if commands_dir.exists() or commands_dir.is_symlink():
-        directories.append((commands_dir, True))
+    directories = [(root / "commands", True)]
     if program.runtime.type == "native":
-        bin_dir = root / "bin"
-        if bin_dir.exists() or bin_dir.is_symlink():
-            directories.append((bin_dir, False))
+        directories.append((root / "bin", False))
 
     found: dict[str, CommandRef] = {}
     for directory, script_directory in directories:

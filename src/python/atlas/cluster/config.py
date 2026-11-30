@@ -3,8 +3,6 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
-
 from atlas_core._yaml import load_yaml_file
 from atlas_core.cluster import ClusterError, PeerEndpoint
 
@@ -23,7 +21,7 @@ class Config:
 def load_config(path: Path) -> Config:
     try:
         raw = load_yaml_file(path)
-    except (yaml.YAMLError, ValueError, TypeError):
+    except ValueError:
         raise ClusterError("invalid_configuration") from None
     if (
         not isinstance(raw, dict)

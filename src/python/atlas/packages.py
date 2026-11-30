@@ -10,8 +10,6 @@ from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import yaml
-
 from atlas_core._yaml import load_yaml_file
 
 if TYPE_CHECKING:
@@ -41,8 +39,8 @@ def _validation_message(error: ValidationError, validator: Draft202012Validator)
 
 def load_manifest(path: Path) -> dict[str, Any]:
     """Read one manifest after the caller has accepted its package identity."""
+    raw = load_yaml_file(path)
     try:
-        raw = load_yaml_file(path)
         if not isinstance(raw, dict):
             raise TypeError("manifest must be a mapping")
         if type(raw.get("version")) is not int:
@@ -55,7 +53,7 @@ def load_manifest(path: Path) -> dict[str, Any]:
         if error is not None:
             raise ValueError(_validation_message(error, validator))
         return raw
-    except (TypeError, ValueError, yaml.YAMLError) as exc:
+    except (TypeError, ValueError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
 
 

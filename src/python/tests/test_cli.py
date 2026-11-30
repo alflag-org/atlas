@@ -84,6 +84,35 @@ def test_cli_reports_user_errors(tmp_path: Path, monkeypatch, capsys) -> None:
     assert "ok:" in capsys.readouterr().out
 
 
+def test_malformed_yaml_and_independent_check_failures(tmp_path, monkeypatch, capsys):
+    home, etc, var = configure_environment(monkeypatch, tmp_path, "programs: [")
+    assert main(["package", "list"]) == 2
+    assert str(etc / "config.yml") in capsys.readouterr().err
+    assert not home.exists() and not var.exists()
+
+    # Exercise a missing selection alongside a failed Perl probe and an invalid host.
+    perl = tmp_path / "perl"
+    perl.write_text("#!/bin/sh\nexit 1\n")
+    perl.chmod(0o755)
+    (etc / "config.yml").write_text(f"runtime: {{perl: {{executable: {perl}}}}}")
+    (etc / "host.yml").write_text("host: [")
+    for name, language in (("alpha", "python"), ("beta", "perl")):
+        root = home / "packages" / name
+        write_native_command(root, "probe").parent.rename(root / "commands")
+        (root / "manifest.yml").write_text(f"version: 1\ncommands: {{runtime: {{type: {language}}}}}")
+    target = home / "environments/perl/beta"
+    target.mkdir(parents=True)
+    (target / ".atlas-interpreter.json").write_text("{}")
+    assert main(["check"]) == 2
+    result = capsys.readouterr()
+    assert not result.out
+    assert "command name collision: probe" in result.err
+    assert str(etc / "host.yml") in result.err
+    assert result.err.count("runtime version or executable is not configured for program: alpha") == 1
+    assert "Perl environment probe failed" in result.err
+    assert not var.exists()
+
+
 def test_cli_non_verbose_and_check_failure_paths(tmp_path: Path, monkeypatch, capsys) -> None:
     root = tmp_path / "tool"
     write_python_command(root)

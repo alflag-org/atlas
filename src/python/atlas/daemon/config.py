@@ -10,8 +10,6 @@ import stat
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-import yaml
-
 from atlas_core._yaml import load_yaml_file
 
 
@@ -86,7 +84,7 @@ def load_instance(
     trusted_file(path)
     try:
         data = load_yaml_file(path)
-    except yaml.YAMLError:
+    except ValueError:
         raise ValueError("invalid daemon YAML") from None
     fields = set(DaemonInstance.__dataclass_fields__)
     if not isinstance(data, dict) or data.keys() - fields - {"schema"}:

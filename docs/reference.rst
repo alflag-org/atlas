@@ -191,6 +191,8 @@ program sources, dependency declarations, lock files, or snapshots:
 * ``atlas env list`` prints program, language, absolute environment path, and ``ready``,
   ``missing``, or ``invalid``. It does not create environments. Use ``atlas check`` to fail a
   health check when an interpreter or environment is unavailable or invalid.
+  Once the configuration and manifests load, the check reports independent
+  catalog, host, runtime, and environment errors together on stderr.
 
 Creation and installation exit zero on success and print affected paths. Unknown programs,
 native programs passed to ``env create``, invalid configuration, missing tools, failed manager

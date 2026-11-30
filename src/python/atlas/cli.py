@@ -39,7 +39,7 @@ def cmd_status(_: argparse.Namespace) -> int:
     host_id = "unavailable"
     try:
         host_id = get_host(paths.host_file).id
-    except (FileNotFoundError, TypeError, ValueError):
+    except (OSError, TypeError, ValueError):
         pass
     print(f"config file: {paths.config_file}")
     print(f"host file: {paths.host_file}")
@@ -65,19 +65,20 @@ def cmd_check(_: argparse.Namespace) -> int:
         failures.append(str(exc))
     try:
         get_host(paths.host_file)
-    except (FileNotFoundError, TypeError, ValueError) as exc:
+    except (OSError, TypeError, ValueError) as exc:
         failures.append(str(exc))
-    for status in runtime_status(paths, config):
+    for status in runtime_status(paths, config, errors=failures):
         if not status.available:
             failures.append(f"{status.type} runtime unavailable: {status.version}")
     for program in config.programs.values():
-        if program.runtime.type != "native":
-            try:
-                environment_executable(paths, config, program)
-            except (FileNotFoundError, PermissionError, ValueError) as exc:
-                failures.append(str(exc))
+        if program.runtime.type == "native":
+            continue
+        try:
+            environment_executable(paths, config, program)
+        except (OSError, RuntimeError, ValueError) as exc:
+            failures.append(str(exc))
     if failures:
-        for failure in failures:
+        for failure in dict.fromkeys(failures):
             print(f"atlas check: {failure}", file=sys.stderr)
         return 2
     print(f"ok: {len(config.programs)} programs, {len(commands)} commands")

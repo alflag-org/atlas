@@ -109,15 +109,23 @@ def ensure_runtime(paths: AtlasPaths, language: str, selected: RuntimeConfig) ->
     return target
 
 
-def runtime_selections(config: AtlasConfig) -> list[tuple[str, RuntimeConfig]]:
-    """Return distinct selections including host defaults without programs."""
+def runtime_selections(
+    config: AtlasConfig, *, errors: list[str] | None = None
+) -> list[tuple[str, RuntimeConfig]]:
+    """Return distinct runtime selections and optionally collect per-program errors."""
     selections = {
         (language, value.version): value for language, value in config.runtime.items()
     }
     for program in config.programs.values():
         if program.runtime.type == "native":
             continue
-        selected = selection(config, program)
+        try:
+            selected = selection(config, program)
+        except ValueError as exc:
+            if errors is None:
+                raise
+            errors.append(str(exc))
+            continue
         selections[(program.runtime.type, selected.version)] = selected
     return [(language, value) for (language, _version), value in selections.items()]
 
@@ -129,10 +137,12 @@ def install_configured_runtimes(paths: AtlasPaths, config: AtlasConfig) -> list[
     return [ensure_runtime(paths, language, value) for language, value in selections]
 
 
-def runtime_status(paths: AtlasPaths, config: AtlasConfig) -> list[RuntimeStatus]:
+def runtime_status(
+    paths: AtlasPaths, config: AtlasConfig, *, errors: list[str] | None = None
+) -> list[RuntimeStatus]:
     """Inspect availability without installing interpreters or creating paths."""
     statuses = []
-    for language, value in runtime_selections(config):
+    for language, value in runtime_selections(config, errors=errors):
         version = value.version or "configured"
         atlas_path = paths.runtime(language, version)
         try:

@@ -68,6 +68,8 @@ def test_frozen_v1_contract(tmp_path, declaration, valid):
         ("version: true", "version must be a YAML integer"),
         ("version: '1'", "version must be a YAML integer"),
         ("version: 2", "unsupported manifest version: 2"),
+        ("version: !!bool maybe", "invalid bool scalar"),
+        ("version: 1\ncommands: {runtime: {type: !!timestamp unknown}}", "invalid timestamp scalar"),
         ("version: 1\nversion: 1", "duplicate YAML key"),
         ("version: 1\ncommands: {runtime: {type: native, type: perl}}", "duplicate YAML key"),
         ("version: 1\n---\nversion: 1", "expected a single document"),

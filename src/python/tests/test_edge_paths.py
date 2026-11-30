@@ -57,6 +57,19 @@ def test_paths_reject_traversal_and_bad_directories(tmp_path: Path) -> None:
     (paths.runtimes).write_text("file", encoding="utf-8")
     with pytest.raises(ValueError, match="Atlas path"):
         ensure_dirs(paths)
+    assert not paths.etc.exists() and not paths.var.exists()
+
+
+def test_overlapping_atlas_directories_can_be_initialized_and_reused(tmp_path):
+    paths = get_paths({
+        "ATLAS_HOME": str(tmp_path / "home"),
+        "ATLAS_ETC_DIR": str(tmp_path / "shared"),
+        "ATLAS_VAR_DIR": str(tmp_path / "shared"),
+    })
+    ensure_dirs(paths)
+    assert paths.logs.is_dir() and paths.shims.is_dir()
+    ensure_dirs(paths)
+    assert paths.context_dir.is_dir()
 
 
 def test_yaml_loader_rejects_missing_and_duplicate(tmp_path: Path) -> None:

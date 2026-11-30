@@ -100,6 +100,9 @@ def test_package_lifecycle_and_isolated_python_dependency(tmp_path, monkeypatch,
     assert main(["which", "probe"]) == 0
     assert capfd.readouterr().out.strip() == str(command)
 
+    assert not (home / "shims").exists()
+    assert main(["shim", "generate"]) == 0
+    assert capfd.readouterr().out.splitlines() == [str(home / "shims/old"), str(home / "shims/probe")]
     assert main(["env", "create", "tool"]) == 0
     environment = Path(capfd.readouterr().out.strip())
     purelib = subprocess.check_output(
@@ -108,7 +111,6 @@ def test_package_lifecycle_and_isolated_python_dependency(tmp_path, monkeypatch,
     )
     Path(purelib.strip(), "private_client.py").write_text("value = 42\n")
     assert main(["check"]) == 0
-    assert main(["shim", "generate"]) == 0
     capfd.readouterr()
     args = ["space value", ""]
     assert main(["run", "probe", *args]) == 7

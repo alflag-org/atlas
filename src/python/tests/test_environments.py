@@ -107,8 +107,9 @@ def test_python_uses_venv_and_separates_dependencies(tmp_path):
     assert execute(paths, config, command_index(config)["isolated"], []) == 0
 
 
-def test_perl_paths_context_shims_and_isolation(tmp_path, monkeypatch, capfd, perl):
-    root = tmp_path / "program"
+@pytest.mark.parametrize("registration", ["inline", "manifest"])
+def test_perl_paths_context_shims_and_isolation(tmp_path, monkeypatch, capfd, perl, registration):
+    root = tmp_path / ("opt/atlas/packages/inventory" if registration == "manifest" else "program")
     commands = root / "commands/host"
     commands.mkdir(parents=True)
     (root / "lib").mkdir()
@@ -126,10 +127,11 @@ print encode_json({ context => $context, args => \\@ARGV, inc => \\@INC,
 print STDERR "diagnostic\\n";
 exit 7;
 """)
-    text = f"""runtime:
-  perl:
-    executable: {perl}
-programs:
+    text = f"runtime:\n  perl:\n    executable: {perl}\n"
+    if registration == "manifest":
+        (root / "manifest.yml").write_text("version: 1\ncommands: {runtime: {type: perl}}")
+    else:
+        text += f"""programs:
   inventory:
     root: {root}
     runtime:

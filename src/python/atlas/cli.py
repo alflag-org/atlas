@@ -21,7 +21,7 @@ from .shims import generate_shims
 
 
 def _config(paths: AtlasPaths) -> AtlasConfig:
-    return load_config(paths.config_file)
+    return load_config(paths.config_file, packages_dir=paths.home / "packages")
 
 
 def _program(config: AtlasConfig, name: str) -> ProgramConfig:
@@ -114,6 +114,18 @@ def cmd_program_list(args: argparse.Namespace) -> int:
             print(f"{program.name}\t{program.root}\t{runtime}")
         else:
             print(program.name)
+    return 0
+
+
+def cmd_package_list(args: argparse.Namespace) -> int:
+    """List deployed packages, including ones without command declarations."""
+    config = _config(get_paths())
+    for name, root in config.packages.items():
+        if args.verbose:
+            program = config.programs.get(name)
+            print(f"{name}\t{root}\t{program.runtime.type if program else '-'}")
+        else:
+            print(name)
     return 0
 
 
@@ -216,6 +228,12 @@ def build_parser() -> argparse.ArgumentParser:
     secret_check = secrets_sub.add_parser("check")
     secret_check.add_argument("names", nargs="+")
     secret_check.set_defaults(func=cmd_secret_check)
+
+    package = sub.add_parser("package")
+    package_sub = package.add_subparsers(dest="package_command", required=True)
+    package_list = package_sub.add_parser("list")
+    package_list.add_argument("--verbose", action="store_true")
+    package_list.set_defaults(func=cmd_package_list)
 
     program = sub.add_parser("program")
     program_sub = program.add_subparsers(dest="program_command", required=True)

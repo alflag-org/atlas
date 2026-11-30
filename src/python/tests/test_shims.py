@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import pytest
 
+from atlas import shims
 from atlas.config import load_config
 from atlas.paths import ensure_dirs, get_paths
 from atlas.shims import generate_shims
 
-from .support import configure_environment, write_python_command
+from .support import configure_environment, write_native_command, write_python_command
 
 
 def test_generate_shims_replaces_stale_and_preserves_non_atlas_files(tmp_path: Path, monkeypatch) -> None:
@@ -29,28 +33,34 @@ def test_generate_shims_replaces_stale_and_preserves_non_atlas_files(tmp_path: P
     )
     ensure_dirs(paths)
     manual = paths.shims / "manual"
-    manual.write_bytes(b"\xffmanual\n")
+    manual.write_bytes(b"#!/bin/sh\n# Notes about '# atlas-shim: generated'.\n\xffmanual\n")
     stale = paths.shims / "stale"
     stale.write_text("#!/bin/sh\n# atlas-shim: generated\n", encoding="utf-8")
     reclaimed = paths.shims / "reclaimed"
     reclaimed.write_bytes(stale.read_bytes())
-    read_bytes = Path.read_bytes
+    removed = paths.shims / "removed"
+    removed.write_bytes(stale.read_bytes())
+    (paths.shims / "unrelated").mkdir()
+    has_marker = shims._has_marker
 
     def read_then_reclaim(path):
-        content = read_bytes(path)
+        generated = has_marker(path)
         if path == reclaimed:
             reclaimed.write_text("managed by operator\n")
-        return content
+        if path == removed:
+            removed.unlink()
+        return generated
 
-    monkeypatch.setattr(Path, "read_bytes", read_then_reclaim)
+    monkeypatch.setattr(shims, "_has_marker", read_then_reclaim)
 
     names = generate_shims(paths, config)
 
     assert names == ["sample"]
     assert (paths.shims / "sample").stat().st_mode & 0o111
     assert not stale.exists()
-    assert manual.read_bytes() == b"\xffmanual\n"
+    assert manual.read_bytes().endswith(b"\xffmanual\n")
     assert reclaimed.read_text() == "managed by operator\n"
+    assert not removed.exists()
 
 
 def test_unreadable_stale_candidate_fails_before_writing(tmp_path, monkeypatch):
@@ -63,14 +73,14 @@ def test_unreadable_stale_candidate_fails_before_writing(tmp_path, monkeypatch):
     directory.mkdir(parents=True)
     stale = directory / "stale"
     stale.touch()
-    read_bytes = Path.read_bytes
+    has_marker = shims._has_marker
 
     def deny_stale(path):
         if path == stale:
             raise PermissionError(str(path))
-        return read_bytes(path)
+        return has_marker(path)
 
-    monkeypatch.setattr(Path, "read_bytes", deny_stale)
+    monkeypatch.setattr(shims, "_has_marker", deny_stale)
     with pytest.raises(PermissionError, match="stale"):
         generate_shims(get_paths(), load_config(etc / "config.yml"))
     assert list(directory.iterdir()) == [stale]
@@ -99,12 +109,13 @@ def test_shim_generation_rejects_manual_collision_before_any_write(tmp_path: Pat
     original = b"#!/bin/sh\n# atlas-shim: generated\nexit 42\n"
     (paths.shims / "first").write_bytes(original)
     (paths.shims / "stale").write_bytes(original)
-    (paths.shims / "sample").write_bytes(b"\xffmanual\n")
+    manual = b"#!/bin/sh\n# atlas-shim: generated example\necho manual\n"
+    (paths.shims / "sample").write_bytes(manual)
     with pytest.raises(ValueError, match="non-Atlas"):
         generate_shims(paths, config)
     assert (paths.shims / "first").read_bytes() == original
     assert (paths.shims / "stale").read_bytes() == original
-    assert (paths.shims / "sample").read_bytes() == b"\xffmanual\n"
+    assert (paths.shims / "sample").read_bytes() == manual
     assert not (paths.shims / "new").exists()
     assert not paths.var.exists()
 
@@ -135,3 +146,44 @@ def test_shim_generation_rejects_directory_at_command_path(tmp_path: Path) -> No
     (paths.shims / "sample").mkdir()
     with pytest.raises(ValueError, match="regular file"):
         generate_shims(paths, load_config(config_path))
+
+
+def test_full_length_shim_survives_overlapping_generators_and_failed_refresh(tmp_path, monkeypatch):
+    root = tmp_path / "program"
+    name = "x" * os.pathconf(tmp_path, "PC_NAME_MAX")
+    write_native_command(root, name)
+    _home, etc, _var = configure_environment(
+        monkeypatch, tmp_path, f"programs: {{tool: {{root: {root}, runtime: {{type: native}}}}}}"
+    )
+    paths, config = get_paths(), load_config(etc / "config.yml")
+    staged, resume = Event(), Event()
+    replace = os.replace
+
+    def pause_first(source, destination):
+        if not staged.is_set():
+            staged.set()
+            assert resume.wait(10)
+        replace(source, destination)
+
+    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
+        patch.setattr(shims.os, "replace", pause_first)
+        first = pool.submit(generate_shims, paths, config)
+        try:
+            assert staged.wait(10)
+            assert generate_shims(paths, config) == [name]
+        finally:
+            resume.set()
+        assert first.result() == [name]
+    target = paths.shims / name
+    assert list(paths.shims.iterdir()) == [target]
+    assert os.access(target, os.X_OK)
+
+    def fail_replace(source, destination):
+        raise OSError("replacement failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(shims.os, "replace", fail_replace)
+        with pytest.raises(OSError, match="replacement failed"):
+            generate_shims(paths, config)
+    assert list(paths.shims.iterdir()) == [target]
+    assert generate_shims(paths, config) == [name]

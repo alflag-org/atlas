@@ -161,10 +161,15 @@ Generate shims after registering or changing a program:
    $ export PATH="/opt/atlas/shims:$PATH"
    $ host-diff web01
 
-Generated shims call ``python -m atlas.cli run <command>``. Generation checks the
-command catalog and every target path before updating the first shim. A command
-name collision or a target occupied by a manually managed file leaves existing
-shims in place.
+Generated shims invoke ``python -m atlas.cli run`` and forward every argument,
+including an initial literal ``--``. From the CLI, ``atlas run host-diff -- -- -n`` passes ``--`` and
+``-n`` to ``host-diff``. Regenerate existing shims after upgrading to get this behavior.
+
+Generation checks the command catalog and every target path before updating
+the first shim. An unreadable command directory, a command name collision, or
+a target occupied by a manually managed file leaves existing shims in place.
+Atlas recognizes generated files by their shell shebang and exact second-line
+marker ``# atlas-shim: generated``.
 
 Runtimes and dependency environments
 ------------------------------------

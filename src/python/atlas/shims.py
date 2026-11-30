@@ -7,51 +7,52 @@ import shlex
 import stat
 import sys
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from .catalog import CommandRef, command_index
-from .config import AtlasConfig
+from .config import NAME_RE, AtlasConfig
 from .paths import AtlasPaths, ensure_dirs
 
-_MARKER = "# atlas-shim: generated"
+_HEADER = "#!/bin/sh\n# atlas-shim: generated\n"
 
 
 def _has_marker(path: Path) -> bool:
-    return _MARKER.encode() in path.read_bytes()
+    with path.open("rb") as stream:
+        return stream.read(len(_HEADER)) == _HEADER.encode("ascii")
 
 
 def _check_shim_target(path: Path) -> None:
     try:
         mode = path.lstat().st_mode
+        if not stat.S_ISREG(mode):
+            raise ValueError(f"shim path must be a regular file: {path}")
+        if not _has_marker(path):
+            raise ValueError(f"refusing to replace non-Atlas shim: {path}")
     except FileNotFoundError:
         return
-    if not stat.S_ISREG(mode):
-        raise ValueError(f"shim path must be a regular file: {path}")
-    if not _has_marker(path):
-        raise ValueError(f"refusing to replace non-Atlas shim: {path}")
 
 
 def _is_generated_shim(path: Path) -> bool:
-    return not path.is_symlink() and path.is_file() and _has_marker(path)
+    try:
+        return stat.S_ISREG(path.lstat().st_mode) and _has_marker(path)
+    except FileNotFoundError:
+        return False
 
 
 def _write_shim(path: Path, command: CommandRef) -> None:
-    content = "\n".join(
-        (
-            "#!/bin/sh",
-            _MARKER,
-            "set -eu",
-            "exec "
-            + shlex.quote(sys.executable)
-            + " -m atlas.cli run "
-            + shlex.quote(command.name)
-            + ' "$@"',
-            "",
-        )
-    )
-    temporary = path.with_name(f".{path.name}.tmp-{os.getpid()}")
-    temporary.write_text(content, encoding="utf-8")
-    temporary.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
-    os.replace(temporary, path)
+    invocation = shlex.join([sys.executable, "-m", "atlas.cli", "run", command.name, "--"])
+    with NamedTemporaryFile(
+        dir=path.parent, prefix=".atlas-shim-", mode="w", encoding="utf-8", delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(f'{_HEADER}set -eu\nexec {invocation} "$@"\n')
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o755)
+            _check_shim_target(path)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def generate_shims(paths: AtlasPaths, config: AtlasConfig) -> list[str]:
@@ -65,15 +66,12 @@ def generate_shims(paths: AtlasPaths, config: AtlasConfig) -> list[str]:
     if paths.shims.is_dir():
         stale = [
             path for path in paths.shims.iterdir()
-            if path.name not in commands and _is_generated_shim(path)
+            if path.name not in commands and NAME_RE.fullmatch(path.name) and _is_generated_shim(path)
         ]
 
     ensure_dirs(paths)
     for name, command in commands.items():
-        target = paths.shims / name
-        # The destination may have changed since the batch was checked.
-        _check_shim_target(target)
-        _write_shim(target, command)
+        _write_shim(paths.shims / name, command)
     for path in stale:
         if _is_generated_shim(path):
             path.unlink(missing_ok=True)

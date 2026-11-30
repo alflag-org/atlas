@@ -112,8 +112,8 @@ def test_package_lifecycle_and_isolated_python_dependency(tmp_path, monkeypatch,
     Path(purelib.strip(), "private_client.py").write_text("value = 42\n")
     assert main(["check"]) == 0
     capfd.readouterr()
-    args = ["space value", ""]
-    assert main(["run", "probe", *args]) == 7
+    args = ["--", "--", "-n", "space value", ""]
+    assert main(["run", "probe", "--", *args]) == 7
     output = capfd.readouterr().out
     assert output == f"tool 42 {args!r}\n"
     shim = home / "shims/probe"
@@ -131,6 +131,30 @@ def test_package_lifecycle_and_isolated_python_dependency(tmp_path, monkeypatch,
     assert main(["shim", "generate"]) == 0
     assert not shim.exists() and (home / "shims/old").exists()
     assert environment.exists()
+
+
+def test_unreadable_command_subtree_preserves_installed_shims(tmp_path, monkeypatch, capsys):
+    home, _etc, _var = configure_environment(monkeypatch, tmp_path, "{}")
+    root = home / "packages/tool"
+    command = write_python_command(root, "group/probe")
+    (root / "manifest.yml").write_text("version: 1\ncommands: {runtime: {type: python}}")
+    assert main(["shim", "generate"]) == 0
+    shim = home / "shims/group-probe"
+    original = shim.read_bytes()
+    capsys.readouterr()
+    scandir = os.scandir
+
+    def deny_subtree(path):
+        if Path(path) == command.parent:
+            raise PermissionError(f"cannot read {path}")
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny_subtree)
+    for argv in (["command", "list"], ["which", "group-probe"], ["shim", "generate"]):
+        assert main(argv) == 2
+        captured = capsys.readouterr()
+        assert not captured.out and str(command.parent) in captured.err
+    assert shim.read_bytes() == original
 
 
 def test_native_program_migration_and_global_command_collision(tmp_path, monkeypatch, capfd):

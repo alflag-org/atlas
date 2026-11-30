@@ -161,8 +161,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     paths = get_paths()
     config = _config(paths)
     command = resolve_command(config, args.command_name)
-    command_args = args.args[1:] if args.args[:1] == ["--"] else args.args
-    return execute(paths, config, command, command_args, timeout_seconds=args.timeout)
+    return execute(paths, config, command, args.args, timeout_seconds=args.timeout)
 
 
 def cmd_runtime_status(_: argparse.Namespace) -> int:

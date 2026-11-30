@@ -55,6 +55,9 @@ commands:
 A package that only exposes an API can use `version: 1` alone. Use
 `atlas package list --verbose` to inspect deployed packages, including ones with zero commands.
 
+The optional [admintools package](packages/admintools/README.md) provides the
+`sync-config` shim for applying a Git-tracked configuration to a standalone host or its Atlas Cluster.
+
 The host identity is separate from program configuration:
 
 ```yaml

@@ -251,6 +251,28 @@ def test_python_detects_replaced_interpreter(tmp_path):
     interpreter.symlink_to("/bin/sh")
     with pytest.raises(ValueError, match="does not match"):
         environments.environment_executable(paths, config, program)
+    with pytest.raises(ValueError, match="does not match"):
+        environments.create_environment(paths, config, program)
+    assert interpreter.resolve() == Path("/bin/sh").resolve()
+
+
+def test_failed_venv_creation_reports_the_error_and_can_be_retried(tmp_path, monkeypatch, capfd):
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\necho 'venv unavailable'\nexit 17\n")
+    python.chmod(0o755)
+    home, etc, _var = configure_environment(monkeypatch, tmp_path, f"runtime: {{python: {{executable: {python}}}}}")
+    root = home / "packages/tool"
+    root.mkdir(parents=True)
+    (root / "manifest.yml").write_text("version: 1\ncommands: {runtime: {type: python}}")
+    assert main(["env", "create", "tool"]) == 2
+    result = capfd.readouterr()
+    assert not result.out and "venv unavailable" in result.err and "venv exited 17" in result.err
+    target = home / "environments/python/tool"
+    assert not target.exists()
+
+    (etc / "config.yml").write_text(f"runtime: {{python: {{executable: {sys.executable}}}}}")
+    assert main(["env", "create", "tool"]) == 0
+    assert capfd.readouterr().out.strip() == str(target)
 
 
 def test_real_xs_load_and_interpreter_change_rejection(tmp_path, perl):

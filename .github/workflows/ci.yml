@@ -27,8 +27,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
           cache-dependency-path: src/python/pyproject.toml
-      - name: Install Perl environment and XS build prerequisites
-        run: sudo apt-get update && sudo apt-get install --yes liblocal-lib-perl libperl-dev build-essential
+      - name: Install Perl and SSH test prerequisites
+        run: sudo apt-get update && sudo apt-get install --yes liblocal-lib-perl libperl-dev build-essential openssh-server
       - run: |
           set -euxo pipefail
           python -m pip install --upgrade pip==26.2
@@ -37,7 +37,8 @@ jobs:
       - run: |
           cd src/python && python -m coverage run -m pytest -q
           python -m coverage report
-      - run: cd src/python && ruff check atlas atlas_core tests examples
+      - run: python -m pytest -q packages/admintools/tests
+      - run: cd src/python && ruff check atlas atlas_core tests examples ../../packages/admintools --config pyproject.toml
       - run: python -m build src/python
       - run: cd src/perl && perl Makefile.PL && make test dist && prove -v integration/atlas.t
       - if: matrix.python-version == '3.14'

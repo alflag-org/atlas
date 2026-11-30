@@ -19,12 +19,13 @@ run = """
 export ATLAS_TEST_PERL="${ATLAS_TEST_PERL:-$(perl -e 'print $^X')}"
 python -m coverage run -m pytest -q
 python -m coverage report
+python -m pytest -q ../../packages/admintools/tests
 """
 
 [tasks.lint]
 dir = "src/python"
 description = "Run Ruff checks"
-run = "ruff check atlas atlas_core tests examples"
+run = "ruff check atlas atlas_core tests examples ../../packages/admintools --config pyproject.toml"
 
 [tasks.build]
 dir = "src/python"

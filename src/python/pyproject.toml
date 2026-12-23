@@ -12,9 +12,10 @@ dynamic = ["dependencies"]
 
 [project.optional-dependencies]
 cluster = ["cryptography==50.0.2"]
-secrets = ["bitwarden-sdk==2.1.0"]
+secrets = ["bitwarden-sdk==2.1.0", "PyJWT[crypto]==2.15.1", "cryptography==50.0.2"]
 dev = [
   "cryptography==50.0.2",
+  "PyJWT[crypto]==2.15.1",
   "build==1.6.1",
   "coverage[toml]==7.17.0",
   "pytest==9.2.0",

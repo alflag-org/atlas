@@ -438,8 +438,8 @@ mapping to external identifiers. Values remain in the retrieving process, and
 successful reads are cached only for the lifetime of that provider instance.
 Create a new instance for each execution to observe subsequent secret updates.
 
-The initial adapter uses the official Bitwarden Secrets Manager Python SDK.
-Install the optional dependency in every interpreter that retrieves secrets,
+The Bitwarden adapter uses the official Secrets Manager Python SDK.
+Install the optional dependencies in every interpreter that retrieves secrets,
 including a program's dedicated virtual environment::
 
     python -m pip install 'atlas[secrets]'
@@ -447,7 +447,7 @@ including a program's dedicated virtual environment::
 The SDK requires a supported platform wheel. Atlas's core installation does not
 require it. ``SecretProvider`` exposes only ``get`` and ``get_many``; provider
 configuration, authentication and backend identifiers stay behind the adapter.
-There is no secret creation, rotation, persistent cache, or secret export API.
+Atlas does not modify the secret store or persist resolved values.
 
 Host setup
 ~~~~~~~~~~
@@ -496,6 +496,37 @@ Check the names needed by an execution without displaying their values::
 The command reports the available count and returns zero only if every requested
 name resolves. Failure returns status 2. There is no value-printing command.
 An empty request is not an authentication check and is rejected by the CLI.
+
+.. _github-app-installation-tokens:
+
+GitHub App installation tokens
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To read a private release on GitHub.com, install a GitHub App with read-only
+Contents permission on the target repository. Store its PEM private key in
+the configured Bitwarden project. Add a mapping under ``mappings`` in
+``secrets.yml`` with the client ID, installation ID, numeric repository ID
+and a reference to the key. For example::
+
+    github.example.release:
+      github_app:
+        client_id: "example-client-id"
+        installation_id: 123
+        repository_id: 456
+        private_key:
+          secret_id: 00000000-0000-4000-8000-000000000003
+
+The nested ``private_key`` uses the provider's usual mapping format. Do not
+add a separate logical name for the raw key. Atlas signs the app assertion
+in memory and requests an `installation access token
+<https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app>`_
+for that repository with ``contents: read``. Only the installation token is
+returned for this name.
+
+``atlas secret check github.example.release`` issues a real token and reports
+only availability. GitHub normally expires the token after one hour. The
+provider reuses it within a run and requests a replacement on the next read
+within one minute of expiry. A failed refresh stops the read.
 
 Program integration
 ~~~~~~~~~~~~~~~~~~~

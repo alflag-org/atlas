@@ -37,6 +37,11 @@ volatile execution storage, and external secret retrieval.
 Secrets
 -------
 
+Use one ``load_provider()`` instance per execution. Resolve the required names
+with ``get_many()`` before starting work. For long runs, repeat the read before
+each operation so the provider can refresh expiring GitHub App tokens.
+See :ref:`github-app-installation-tokens` for the host configuration.
+
 .. automodule:: atlas_core.secrets
    :members:
 
